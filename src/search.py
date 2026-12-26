@@ -5,7 +5,7 @@ from src.embedder import embed
 
 
 def search(question: str, k: int = 5) -> list:
-    """Return the k chunks closest to the question as (repo, section, content, score)."""
+    """Return the k chunks closest to the question, best first, as a list of dictionaries."""
     vector = embed([question])[0]
     literal = "[" + ",".join(f"{x:.6f}" for x in vector) + "]"
     conn = get_connection()
@@ -13,14 +13,15 @@ def search(question: str, k: int = 5) -> list:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT repo, section, content, 1 - (embedding <=> %s::vector) AS score
+                SELECT repo, file, section, content, 1 - (embedding <=> %s::vector) AS score
                 FROM chunks
                 ORDER BY embedding <=> %s::vector
                 LIMIT %s
                 """,
                 (literal, literal, k),
             )
-            return cur.fetchall()
+            columns = ["repo", "file", "section", "content", "score"]
+            return [dict(zip(columns, row)) for row in cur.fetchall()]
     finally:
         conn.close()
 
@@ -31,9 +32,9 @@ def main():
     question = sys.argv[1]
     k = int(sys.argv[2]) if len(sys.argv) > 2 else 5
     print(f"Question: {question}\n")
-    for rank, (repo, section, content, score) in enumerate(search(question, k), start=1):
-        body = content.split("\n\n", 1)[-1].replace("\n", " ")
-        print(f"{rank}. [{score:.3f}] {repo} > {section}")
+    for rank, chunk in enumerate(search(question, k), start=1):
+        body = chunk["content"].split("\n\n", 1)[-1].replace("\n", " ")
+        print(f"{rank}. [{chunk['score']:.3f}] {chunk['repo']} > {chunk['section']}")
         print(f"   {body[:160]}...\n")
 
 
